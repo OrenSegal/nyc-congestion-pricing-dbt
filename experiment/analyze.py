@@ -4,6 +4,9 @@ Reads the dbt mart fct_weekly_segment from the local DuckDB file and writes
 experiment/results.md plus two charts. Run after `dbt build`. With --check it runs every
 calculation and prints the tables but writes nothing (used by CI on the sample data).
 
+A full run also saves the fact table to experiment/fct_weekly_segment.parquet. With
+--from-table the readout is rebuilt from that file, with no download and no dbt.
+
 The estimate, in words: for each week, take the year-over-year change (log scale) for a
 treated segment and subtract the same change for the comparison group. That weekly "gap"
 should sit near some level before the toll and shift after it. The effect is the shift.
@@ -18,17 +21,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
+from pandas.tseries.holiday import AbstractHolidayCalendar, GoodFriday, USFederalHolidayCalendar
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTROL = "rest_of_city"
 TOLL, PLACEBO = (2024, 2023), (2023, 2022)   # (season, season it is compared with)
 HAC_LAGS = 4
 CHECK_ONLY = "--check" in sys.argv   # CI: run every calculation, write nothing
+FROM_TABLE = "--from-table" in sys.argv
+TABLE = ROOT / "experiment" / "fct_weekly_segment.parquet"
 LABEL = {"inside_zone": "Inside the zone", "crossing_zone": "Into or out of the zone",
          "manhattan_outside_zone": "Manhattan outside the zone", CONTROL: "Rest of city"}
 
-fct = duckdb.connect(str(ROOT / "congestion.duckdb"), read_only=True).execute(
-    "select * from fct_weekly_segment").df()
+con = duckdb.connect() if FROM_TABLE else duckdb.connect(str(ROOT / "congestion.duckdb"), read_only=True)
+source = f"'{TABLE}'" if FROM_TABLE else "fct_weekly_segment"
+fct = con.execute(f"select * from {source}").df()
 fct["aligned_week"] = pd.to_datetime(fct["aligned_week"])
 PERIOD = fct.drop_duplicates("aligned_week").set_index("aligned_week")["period"].sort_index()
 
@@ -58,6 +65,25 @@ def gap(metric, segment, pair, **slice_):
     return (seg[s1] - seg[s0]) - (ctl[s1] - ctl[s0])
 
 
+def holiday_weeks():
+    """Aligned week of each federal holiday (as observed) and Good Friday. Rows = holiday, columns = season."""
+    cal = AbstractHolidayCalendar(rules=USFederalHolidayCalendar.rules + [GoodFriday])
+    d = cal.holidays("2022-10-01", "2026-06-30", return_name=True).rename_axis("day").reset_index(name="holiday")
+    d["season"] = d.day.dt.year - (d.day.dt.month < 10)
+    d["week"] = d.day.dt.to_period("W").dt.start_time + pd.to_timedelta(364 * (2024 - d.season), unit="D")
+    return d[d.week.isin(PERIOD.index)].pivot(index="holiday", columns="season", values="week")
+
+
+def holiday_gap(metric, segment, pair):
+    """The weekly gap with the earlier season's holiday weeks swapped onto the later season's."""
+    s1, s0 = pair
+    rel = np.log(series(metric, segment)) - np.log(series(metric, CONTROL))
+    base = rel[s0].copy()
+    for a, b in holiday_weeks()[[s1, s0]].itertuples(index=False):
+        base[a], base[b] = base[b], base[a]
+    return rel[s1] - base
+
+
 def shift(g):
     """Average gap after the toll date minus average gap before it, Newey-West 95% CI."""
     d = pd.DataFrame({"gap": g, "period": PERIOD}).query("period != 'transition'").dropna()
@@ -76,6 +102,10 @@ def row(name, metric, segment, **slice_):
     """One results-table row: the toll-year estimate next to the placebo-year estimate."""
     m, pl = shift(gap(metric, segment, TOLL, **slice_)), shift(gap(metric, segment, PLACEBO, **slice_))
     ROWS.append((name, m, pl))
+    return table_row(name, m, pl)
+
+
+def table_row(name, m, pl):
     return (f"| {name} | {pct(m['est'])} | [{pct(m['lo'])}, {pct(m['hi'])}] | "
             f"{pct(pl['est'])} | [{pct(pl['lo'])}, {pct(pl['hi'])}] |")
 
@@ -125,6 +155,22 @@ p(HEAD)
 p(row("Trips inside the zone", "trips", "inside_zone"))
 p(row("Trips into or out of the zone", "trips", "crossing_zone"))
 
+# --- Post-hoc: holidays ---------------------------------------------------------------
+hw = holiday_weeks()
+p("\n## Post-hoc, not in the plan: holiday weeks lined up")
+p("Weeks 364 days apart can put a holiday in different weeks of the two years compared. Here those weeks in the "
+  "earlier year are swapped so each holiday meets itself.")
+for name, (s1, s0) in [("Toll year", TOLL), ("Placebo year", PLACEBO)]:
+    p(f"- {name}, holidays moved: {'; '.join(hw.index[hw[s1] != hw[s0]])}.")
+p("\n" + HEAD)
+for name, metric in [("Speed inside the zone", "speed"), ("Trips inside the zone", "trips")]:
+    m, pl = (shift(holiday_gap(metric, "inside_zone", pair)) for pair in (TOLL, PLACEBO))
+    # Swaps stay on one side of the toll date, so they may move the interval but never the estimate.
+    assert np.allclose([m["est"], pl["est"]], [shift(gap(metric, "inside_zone", pair))["est"] for pair in (TOLL, PLACEBO)])
+    p(table_row(name, m, pl))
+p("\n- The estimates and the decision rule are the same as above, because every swapped week stays on its side of "
+  "the toll date. Only the intervals can change.")
+
 p("\n## Check: peak vs overnight (speed inside the zone)")
 p(HEAD)
 p(row("Peak hours", "speed", "inside_zone", peak=True))
@@ -158,6 +204,8 @@ if 2025 in fct.season.unique():
 print("\n".join(out))
 if CHECK_ONLY:
     sys.exit(0)
+if not FROM_TABLE:
+    con.execute(f"copy (from fct_weekly_segment order by all) to '{TABLE}' (format parquet, compression zstd)")
 (ROOT / "experiment" / "results.md").write_text(
     "# Results (generated by experiment/analyze.py, do not edit by hand)\n\n"
     "Every estimate is a shift in the weekly gap between a segment and the rest of the city, "

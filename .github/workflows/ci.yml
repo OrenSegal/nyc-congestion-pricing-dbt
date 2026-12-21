@@ -16,4 +16,8 @@ jobs:
       # Runs every model and test on the committed sample (24 zones, all weeks).
       - run: |
           dbt build --vars '{landing_glob: fixtures/weekly_od_sample.parquet, min_baseline_trips: 50}'
-      - run: python experiment/analyze.py --check
+      # Any change in an estimate on the sample shows up as a diff.
+      - run: python experiment/analyze.py --check | diff fixtures/sample_results.md -
+      # The published results must rebuild from the fact table once a full run has committed it.
+      - if: hashFiles('experiment/fct_weekly_segment.parquet') != ''
+        run: python experiment/analyze.py --from-table && git diff --exit-code experiment/results.md
