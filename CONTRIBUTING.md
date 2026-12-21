@@ -9,8 +9,10 @@ CI runs the same commands, so a green run locally should be green there.
 ```bash
 pip install -r requirements.txt
 dbt build --vars '{landing_glob: fixtures/weekly_od_sample.parquet, min_baseline_trips: 50}'
-python experiment/analyze.py --check
+python experiment/analyze.py --check | diff fixtures/sample_results.md -
 ```
+
+If a change is meant to move the sample estimates, rewrite `fixtures/sample_results.md` with the new output.
 
 ## Pull requests
 

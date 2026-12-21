@@ -61,6 +61,7 @@ The placebo is 51% the size of the toll-year estimate, just over the 50% line, s
 - **One treated area and one start date.** With a single treated unit, the placebo year is the only direct read on how much this measure moves with no toll. One placebo year is a thin yardstick, which is part of why the conclusion is "cannot separate" and not "no effect".
 - **For-hire trips, not private cars.** See above. A speed change in taxis and Uber/Lyft is not the same as a change in car traffic.
 - **The comparison group is not perfect.** The rest of the city grew in Uber/Lyft trips much faster than Manhattan's core over these years, and trips elsewhere may be affected by the toll too (for example, people shifting where they ride). If so, the gap moves for reasons unrelated to speed inside the zone.
+- **Holidays move.** Weeks 364 days apart can put a holiday in different weeks. In the toll year this hits Columbus Day, Veterans Day, Thanksgiving, Martin Luther King Jr. Day and Easter: Thanksgiving 2023 is compared with the week before Thanksgiving 2024. The correction came after the results were known, so the plan's estimate stays as it is and `analyze.py` prints a version with the holidays lined up next to it, marked post-hoc. It cannot change the estimates or the 51%, because every holiday stays on the same side of the toll date in both years. It can change the intervals. Those need a full run and are not in `results.md` yet.
 - **Weekly summaries, not individual trips.** I aggregate to weeks and zone pairs in the extract, so I cannot look at time of day more finely than peak and overnight.
 - **Other things changed too.** Bus lanes, construction, weather, a fare change or driver supply shifts could move speeds in the same weeks. None is modelled here.
 - **Data revisions.** TLC corrects its files after release.
@@ -102,7 +103,7 @@ experiment/analyze.py  reads the fact table, writes results.md and charts/
 fixtures/              a small sample so CI can run the whole pipeline
 ```
 
-`dbt build` runs 45 nodes: 2 seeds, 6 models, 37 tests. The SQL uses dbt's cross-database macros so the same models target DuckDB and BigQuery. CI (`.github/workflows/ci.yml`) builds the project on the sample and runs the analysis script in check mode.
+`dbt build` runs 45 nodes: 2 seeds, 6 models, 37 tests. The SQL uses dbt's cross-database macros so the same models target DuckDB and BigQuery. CI (`.github/workflows/ci.yml`) builds the project on the sample, runs the analysis script in check mode and fails if the output differs from [`fixtures/sample_results.md`](fixtures/sample_results.md).
 
 ## Run it
 
@@ -119,8 +120,10 @@ To run without downloading anything, use the sample (numbers will differ from th
 
 ```bash
 dbt build --vars '{landing_glob: fixtures/weekly_od_sample.parquet, min_baseline_trips: 50}'
-python experiment/analyze.py --check
+python experiment/analyze.py --check | diff fixtures/sample_results.md -
 ```
+
+A full run also saves the 2,368-row table behind the results to `experiment/fct_weekly_segment.parquet`. It is not committed yet. Once it is, `python experiment/analyze.py --from-table` rebuilds the results and charts with no download, and CI checks them against `results.md`.
 
 BigQuery (sandbox works) needs the weekly parquet files loaded into a table `tlc_raw.weekly_od` first (dataset name set by `BQ_RAW_DATASET`), then:
 
