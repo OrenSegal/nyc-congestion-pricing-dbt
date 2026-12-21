@@ -1,8 +1,8 @@
 # Did NYC's congestion toll speed up trips in Manhattan's core?
 
-A dbt project and a short analysis on public NYC taxi and Uber/Lyft trip records. It asks whether trips inside the new toll zone got faster, or fewer, after the toll started on 5 January 2025, compared with the rest of the city. The README is written like a take-home answer, and the analysis plan was committed before any result was computed ([`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), first commit).
+**Short answer: taxi and Uber/Lyft data alone cannot show that it did.** After the toll started on 5 January 2025, trips inside the toll zone got about 3.5% faster relative to the rest of the city, or about 0.3 mph. But the year before, with no toll, the same comparison moved 1.8% in the same direction. I set the rule before looking: if the no-toll year shows more than half the shift of the toll year, this design cannot separate the toll from ordinary year-to-year drift. It came to 51%, so I do not claim the toll made these trips faster. I also found no change in the number of trips inside the zone relative to the rest of the city, to within about plus or minus 3.5%.
 
-**Short answer: trips inside the zone got about 3.5% faster relative to the rest of the city after the toll, roughly a third of a mile per hour. But the same size of shift showed up the year before, when there was no toll (1.8%), and my pre-set rule says a placebo above half the main estimate means this design cannot separate the toll from ordinary year-to-year drift. So I would not claim the toll made these trips faster. I also found no change in the number of trips inside the zone, to within about plus or minus 3.5%.**
+This is a dbt project and a short analysis on public NYC taxi and Uber/Lyft trip records. The analysis plan was committed before any result was computed ([`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), first commit).
 
 ![Weekly gap, speed and trips inside the zone](charts/weekly_gap.png)
 
@@ -49,11 +49,11 @@ The placebo is 51% the size of the toll-year estimate, just over the 50% line, s
 
 **Checks** (full tables in [`experiment/results.md`](experiment/results.md)):
 
-- **Peak against overnight.** The toll applies in peak hours only. Peak speed rose 4.0% (placebo 1.4%); overnight, which pays no toll, rose 2.0% (placebo 3.0%). Peak up more than overnight is what a real toll effect would look like, but the intervals overlap, so it is a hint, not a result.
+- **Peak against overnight.** Cars pay $9 in peak hours and $2.25 overnight, so a traffic effect should be larger at peak. Peak speed rose 4.0% (placebo 1.4%); overnight speed rose 2.0% (placebo 3.0%). Peak up more than overnight is what a real toll effect would look like, but the intervals overlap, so it is a hint, not a result.
 - **Number of trips.** Inside the zone +0.6% (CI -2.9% to +4.2%; placebo +2.4%). Into or out of the zone -0.5% (CI -3.2% to +2.2%). Nothing detectable, and the intervals are wide enough that a change of a few percent would not show.
 - **Spillover.** Manhattan outside the zone: speed +1.0%, trips -0.8%, both within noise of zero and of the placebo.
 - **Sensitivity.** Without mix adjustment +3.6%; Uber/Lyft only +3.0% (placebo +1.5%); yellow taxi only +4.7% (placebo -0.5%). Same direction every time, same size of placebo problem for the main cuts.
-- **Yellow taxi trips inside the zone** fell 23.6% relative to the rest of the city (placebo -6.0%). That is a much steeper fall than the year before, but Uber/Lyft trips inside the zone moved only -2.1%. I would not read this as a toll effect without more evidence: taxi trips were already falling the year before (-6.0%), and a $0.75 per-trip charge is small against a typical fare.
+- **Yellow taxi trips inside the zone.** The estimate is -23.6% (placebo -6.0%), but it is relative and does not mean taxi trips fell. Citywide, yellow taxi trips rose 18.5% from January-June 2024 to January-June 2025 (20.3M to 24.1M, from [`data_manifest.csv`](data_manifest.csv)). In the committed sample, which has 8 of the 38 zones inside, they rose 21.1% inside the zone. The estimate says that trips inside the zone lost ground to the rest of the city after January, compared with the autumn before. Fast growth elsewhere is enough to produce that. Uber/Lyft moved only -2.1% on the same measure, and a $0.75 charge is small against a typical fare, so I would not read it as a toll effect.
 - **Second toll season (2025-26), description only.** Speed inside the zone -0.9% and trips inside the zone -14.1% against the rest of the city. The comparison group itself kept growing quickly (100M trips against 91M a year earlier), which pulls any "relative to the rest of the city" number down. I report it for completeness and draw no conclusion.
 
 ## Caveats
@@ -68,7 +68,7 @@ The placebo is 51% the size of the toll-year estimate, just over the 50% line, s
 
 ## Recommendation
 
-Do not report a speed-up from the toll based on this data alone. The size and direction of the change are consistent with a small effect (peak-hour speed up a few percent, nothing seen in trip counts), and the 2023-24 placebo shows a shift of nearly the same size with no toll. To settle it I would:
+Do not report a speed-up from the toll based on this data alone. The size and direction of the change are consistent with a small effect (peak-hour speed up a few percent, nothing seen in trip counts), and the 2023-24 placebo shows a shift half that size with no toll. To settle it I would:
 
 1. Add a better yardstick: private-car speeds from city traffic sensors or a mapping provider, and several earlier placebo years.
 2. Use individual trips with timestamps, so peak and off-peak can be compared by hour inside the same week.
